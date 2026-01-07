@@ -1,0 +1,2164 @@
+<!doctype html>
+<html lang="fr" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestion de Tontine</title>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    
+    .notification-badge {
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    
+    .slide-in {
+      animation: slideIn 0.3s ease-out;
+    }
+    
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    
+    .btn-loading {
+      pointer-events: none;
+      opacity: 0.6;
+    }
+
+    .scroll-container {
+      -webkit-overflow-scrolling: touch;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full bg-gray-50">
+  <div id="app" class="h-full w-full flex flex-col"></div>
+  <script>
+    const defaultConfig = {
+      primary_color: '#E63946',
+      secondary_color: '#F4A261',
+      background_color: '#FFFFFF',
+      text_color: '#000000',
+      surface_color: '#F8F9FA',
+      app_title: 'Gestion de Tontine',
+      dashboard_welcome: 'Bienvenue sur votre espace de gestion',
+      font_family: 'Inter',
+      font_size: 16,
+      theme_mode: 'light'
+    };
+
+    let currentView = 'login';
+    let selectedTontine = null;
+    let tontines = [];
+    let members = [];
+    let payments = [];
+    let withdrawals = [];
+    let notifications = [];
+    let currentFilter = 'all';
+    let isAuthenticated = false;
+
+    const dataHandler = {
+      onDataChanged(data) {
+        tontines = data.filter(d => d.type === 'tontine');
+        members = data.filter(d => d.type === 'member');
+        payments = data.filter(d => d.type === 'payment');
+        withdrawals = data.filter(d => d.type === 'withdrawal');
+        notifications = data.filter(d => d.type === 'notification');
+        
+        renderCurrentView();
+      }
+    };
+
+    async function initApp() {
+      const initResult = await window.dataSdk.init(dataHandler);
+      if (!initResult.isOk) {
+        showToast('Erreur de chargement', 'error');
+        return;
+      }
+    }
+
+    function renderCurrentView() {
+      const app = document.getElementById('app');
+      
+      switch(currentView) {
+        case 'login':
+          app.innerHTML = renderLogin();
+          break;
+        case 'register':
+          app.innerHTML = renderRegister();
+          break;
+        case 'dashboard':
+          app.innerHTML = renderDashboard();
+          break;
+        case 'create-tontine':
+          app.innerHTML = renderCreateTontine();
+          break;
+        case 'tontine-details':
+          app.innerHTML = renderTontineDetails();
+          break;
+        case 'add-member':
+          app.innerHTML = renderAddMember();
+          break;
+        case 'manage-payments':
+          app.innerHTML = renderManagePayments();
+          break;
+        case 'manage-withdrawals':
+          app.innerHTML = renderManageWithdrawals();
+          break;
+        case 'history':
+          app.innerHTML = renderHistory();
+          break;
+        case 'notifications':
+          app.innerHTML = renderNotifications();
+          break;
+        case 'help':
+          app.innerHTML = renderHelp();
+          break;
+      }
+      
+      applyStyles();
+    }
+
+    function applyStyles() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const themeMode = config.theme_mode || defaultConfig.theme_mode;
+      
+      // Apply theme colors
+      let bgColor, textColor, surfaceColor;
+      
+      if (themeMode === 'dark') {
+        bgColor = '#1a1a1a';
+        textColor = '#ffffff';
+        surfaceColor = '#2d2d2d';
+      } else {
+        bgColor = config.background_color || defaultConfig.background_color;
+        textColor = config.text_color || defaultConfig.text_color;
+        surfaceColor = config.surface_color || defaultConfig.surface_color;
+      }
+      
+      document.documentElement.style.setProperty('--primary-color', config.primary_color || defaultConfig.primary_color);
+      document.documentElement.style.setProperty('--secondary-color', config.secondary_color || defaultConfig.secondary_color);
+      document.documentElement.style.setProperty('--bg-color', bgColor);
+      document.documentElement.style.setProperty('--text-color', textColor);
+      document.documentElement.style.setProperty('--surface-color', surfaceColor);
+      
+      document.body.style.fontFamily = `${customFont}, Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+      document.body.style.fontSize = `${baseSize}px`;
+    }
+
+    function toggleTheme() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const currentTheme = config.theme_mode || defaultConfig.theme_mode;
+      const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+      
+      if (window.elementSdk) {
+        window.elementSdk.setConfig({ theme_mode: newTheme });
+      } else {
+        defaultConfig.theme_mode = newTheme;
+        applyStyles();
+        renderCurrentView();
+      }
+    }
+
+    function getThemeColors() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const themeMode = config.theme_mode || defaultConfig.theme_mode;
+      
+      if (themeMode === 'dark') {
+        return {
+          background_color: '#1a1a1a',
+          text_color: '#ffffff',
+          surface_color: '#2d2d2d'
+        };
+      } else {
+        return {
+          background_color: config.background_color || defaultConfig.background_color,
+          text_color: config.text_color || defaultConfig.text_color,
+          surface_color: config.surface_color || defaultConfig.surface_color
+        };
+      }
+    }
+
+    function renderLogin() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const themeColors = getThemeColors();
+      const themeMode = config.theme_mode || defaultConfig.theme_mode;
+
+      return `
+        <div class="w-full h-full flex items-center justify-center px-4" style="background: linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color} 0%, ${config.secondary_color || defaultConfig.secondary_color} 100%);">
+          <!-- Theme Toggle Button -->
+          <button onclick="toggleTheme()" class="fixed top-4 right-4 p-3 rounded-full shadow-lg hover:shadow-xl transition-all z-50" style="background-color: ${themeColors.background_color};">
+            <i class="fas fa-${themeMode === 'light' ? 'moon' : 'sun'}" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px; color: ${config.primary_color || defaultConfig.primary_color};"></i>
+          </button>
+
+          <div class="w-full max-w-md">
+            <!-- Logo/Icon Area -->
+            <div class="text-center mb-8">
+              <div class="inline-flex items-center justify-center w-20 h-20 rounded-full mb-4" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <i class="fas fa-coins" style="font-size: ${(config.font_size || defaultConfig.font_size) * 2.5}px; color: ${config.primary_color || defaultConfig.primary_color};"></i>
+              </div>
+              <h1 class="font-bold text-white mb-2" style="font-size: ${(config.font_size || defaultConfig.font_size) * 2}px;">
+                ${config.app_title || defaultConfig.app_title}
+              </h1>
+              <p class="text-white opacity-90" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">
+                Gérez vos tontines en toute simplicité
+              </p>
+            </div>
+
+            <!-- Login Form Card -->
+            <div class="rounded-2xl shadow-2xl p-6 slide-in" style="background-color: ${themeColors.background_color};">
+              <h2 class="font-bold text-center mb-6" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">
+                Connexion
+              </h2>
+
+              <!-- Message Area -->
+              <div id="auth-message" class="hidden mb-4 p-3 rounded-lg">
+                <p id="auth-message-text" class="text-center font-medium" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;"></p>
+              </div>
+
+              <form onsubmit="handleLogin(event)" class="space-y-4">
+                <!-- Email Field -->
+                <div>
+                  <label for="login-email" class="block mb-2 font-medium" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-envelope mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Adresse email
+                  </label>
+                  <input 
+                    type="email" 
+                    id="login-email" 
+                    required 
+                    class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                    style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                    placeholder="exemple@email.com"
+                    autocomplete="email"
+                  >
+                </div>
+
+                <!-- Password Field -->
+                <div>
+                  <label for="login-password" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-lock mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Mot de passe
+                  </label>
+                  <div class="relative">
+                    <input 
+                      type="password" 
+                      id="login-password" 
+                      required 
+                      class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                      style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                      placeholder="••••••••"
+                      autocomplete="current-password"
+                    >
+                    <button 
+                      type="button" 
+                      onclick="togglePasswordVisibility('login-password', 'toggle-icon-login')"
+                      class="absolute right-3 top-1/2 transform -translate-y-1/2 p-2"
+                      style="color: ${config.text_color || defaultConfig.text_color}; opacity: 0.6;"
+                    >
+                      <i id="toggle-icon-login" class="fas fa-eye" style="font-size: ${config.font_size || defaultConfig.font_size}px;"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Forgot Password Link -->
+                <div class="text-right">
+                  <button 
+                    type="button" 
+                    onclick="showForgotPasswordMessage()"
+                    class="text-sm font-medium hover:underline"
+                    style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;"
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                </div>
+
+                <!-- Login Button -->
+                <button 
+                  type="submit" 
+                  id="login-btn"
+                  class="w-full py-4 rounded-lg font-bold text-white shadow-lg hover:shadow-xl transition-all"
+                  style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;"
+                >
+                  <i class="fas fa-sign-in-alt mr-2"></i>Se connecter
+                </button>
+              </form>
+
+              <!-- Divider -->
+              <div class="flex items-center my-6">
+                <div class="flex-1 h-px" style="background-color: ${config.text_color || defaultConfig.text_color}; opacity: 0.2;"></div>
+                <span class="px-4 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">ou</span>
+                <div class="flex-1 h-px" style="background-color: ${config.text_color || defaultConfig.text_color}; opacity: 0.2;"></div>
+              </div>
+
+              <!-- Register Link -->
+              <div class="text-center">
+                <p class="mb-3 opacity-70" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Vous n'avez pas de compte ?
+                </p>
+                <button 
+                  onclick="navigateTo('register')"
+                  class="px-6 py-3 rounded-lg font-semibold border-2 w-full transition-all hover:shadow-md"
+                  style="color: ${config.primary_color || defaultConfig.primary_color}; border-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;"
+                >
+                  <i class="fas fa-user-plus mr-2"></i>Créer un compte
+                </button>
+              </div>
+            </div>
+
+            <!-- Footer Info -->
+            <div class="text-center mt-6">
+              <p class="text-white opacity-80" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.8}px;">
+                <i class="fas fa-shield-alt mr-1"></i>
+                Vos données sont sécurisées
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRegister() {
+      const config = window.elementSdk?.config || defaultConfig;
+
+      return `
+        <div class="w-full h-full flex items-center justify-center px-4 overflow-y-auto scroll-container" style="background: linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color} 0%, ${config.secondary_color || defaultConfig.secondary_color} 100%);">
+          <div class="w-full max-w-md py-8">
+            <!-- Back Button -->
+            <button onclick="navigateTo('login')" class="mb-4 text-white flex items-center gap-2 hover:opacity-80 transition-all">
+              <i class="fas fa-arrow-left" style="font-size: ${config.font_size || defaultConfig.font_size}px;"></i>
+              <span style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Retour à la connexion</span>
+            </button>
+
+            <!-- Register Form Card -->
+            <div class="rounded-2xl shadow-2xl p-6 slide-in" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-3" style="background-color: ${config.primary_color || defaultConfig.primary_color}; opacity: 0.1;">
+                  <i class="fas fa-user-plus" style="font-size: ${(config.font_size || defaultConfig.font_size) * 2}px; color: ${config.primary_color || defaultConfig.primary_color};"></i>
+                </div>
+                <h2 class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">
+                  Créer un compte
+                </h2>
+                <p class="mt-2 opacity-70" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Rejoignez-nous pour gérer vos tontines
+                </p>
+              </div>
+
+              <!-- Message Area -->
+              <div id="register-message" class="hidden mb-4 p-3 rounded-lg">
+                <p id="register-message-text" class="text-center font-medium" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;"></p>
+              </div>
+
+              <form onsubmit="handleRegister(event)" class="space-y-4">
+                <!-- Name Field -->
+                <div>
+                  <label for="register-name" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-user mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Nom complet
+                  </label>
+                  <input 
+                    type="text" 
+                    id="register-name" 
+                    required 
+                    minlength="3"
+                    class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                    style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                    placeholder="Votre nom complet"
+                    autocomplete="name"
+                  >
+                </div>
+
+                <!-- Email Field -->
+                <div>
+                  <label for="register-email" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-envelope mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Adresse email
+                  </label>
+                  <input 
+                    type="email" 
+                    id="register-email" 
+                    required 
+                    class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                    style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                    placeholder="exemple@email.com"
+                    autocomplete="email"
+                  >
+                </div>
+
+                <!-- Password Field -->
+                <div>
+                  <label for="register-password" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-lock mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Mot de passe
+                  </label>
+                  <div class="relative">
+                    <input 
+                      type="password" 
+                      id="register-password" 
+                      required 
+                      minlength="6"
+                      class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                      style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                      placeholder="Minimum 6 caractères"
+                      autocomplete="new-password"
+                    >
+                    <button 
+                      type="button" 
+                      onclick="togglePasswordVisibility('register-password', 'toggle-icon-register')"
+                      class="absolute right-3 top-1/2 transform -translate-y-1/2 p-2"
+                      style="color: ${config.text_color || defaultConfig.text_color}; opacity: 0.6;"
+                    >
+                      <i id="toggle-icon-register" class="fas fa-eye" style="font-size: ${config.font_size || defaultConfig.font_size}px;"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Confirm Password Field -->
+                <div>
+                  <label for="register-password-confirm" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                    <i class="fas fa-lock mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    Confirmer le mot de passe
+                  </label>
+                  <div class="relative">
+                    <input 
+                      type="password" 
+                      id="register-password-confirm" 
+                      required 
+                      minlength="6"
+                      class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                      style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                      placeholder="Confirmez votre mot de passe"
+                      autocomplete="new-password"
+                    >
+                    <button 
+                      type="button" 
+                      onclick="togglePasswordVisibility('register-password-confirm', 'toggle-icon-confirm')"
+                      class="absolute right-3 top-1/2 transform -translate-y-1/2 p-2"
+                      style="color: ${config.text_color || defaultConfig.text_color}; opacity: 0.6;"
+                    >
+                      <i id="toggle-icon-confirm" class="fas fa-eye" style="font-size: ${config.font_size || defaultConfig.font_size}px;"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Terms Checkbox -->
+                <div class="flex items-start gap-3">
+                  <input 
+                    type="checkbox" 
+                    id="register-terms" 
+                    required
+                    class="mt-1"
+                    style="width: 18px; height: 18px; accent-color: ${config.primary_color || defaultConfig.primary_color};"
+                  >
+                  <label for="register-terms" class="opacity-70 cursor-pointer" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                    J'accepte les conditions d'utilisation et la politique de confidentialité
+                  </label>
+                </div>
+
+                <!-- Register Button -->
+                <button 
+                  type="submit" 
+                  id="register-btn"
+                  class="w-full py-4 rounded-lg font-bold text-white shadow-lg hover:shadow-xl transition-all"
+                  style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;"
+                >
+                  <i class="fas fa-user-check mr-2"></i>Créer mon compte
+                </button>
+              </form>
+
+              <!-- Login Link -->
+              <div class="text-center mt-6">
+                <p class="opacity-70" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Vous avez déjà un compte ?
+                  <button 
+                    onclick="navigateTo('login')"
+                    class="font-semibold hover:underline ml-1"
+                    style="color: ${config.primary_color || defaultConfig.primary_color};"
+                  >
+                    Se connecter
+                  </button>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboard() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const themeColors = getThemeColors();
+      const themeMode = config.theme_mode || defaultConfig.theme_mode;
+      const activeTontines = tontines.filter(t => t.active);
+      const unreadNotifications = notifications.filter(n => !n.is_read).length;
+      
+      let totalCollected = 0;
+      let totalMembers = 0;
+      
+      activeTontines.forEach(tontine => {
+        const tontineMembers = members.filter(m => m.tontine_id === tontine.tontine_id);
+        totalMembers += tontineMembers.length;
+        
+        const tontinePayments = payments.filter(p => p.tontine_id === tontine.tontine_id);
+        const tontineWithdrawals = withdrawals.filter(w => w.tontine_id === tontine.tontine_id);
+        totalCollected += tontinePayments.reduce((sum, p) => sum + p.payment_amount, 0);
+        totalCollected -= tontineWithdrawals.reduce((sum, w) => sum + w.withdrawal_amount, 0);
+      });
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${themeColors.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <div class="flex items-center justify-between">
+              <div>
+                <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">
+                  ${config.app_title || defaultConfig.app_title}
+                </h1>
+                <p class="text-white opacity-90 mt-1" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                  ${config.dashboard_welcome || defaultConfig.dashboard_welcome}
+                </p>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="toggleTheme()" class="p-2 rounded-full bg-white bg-opacity-20 hover:bg-opacity-30 transition-all">
+                  <i class="fas fa-${themeMode === 'light' ? 'moon' : 'sun'} text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                </button>
+                <button onclick="navigateTo('notifications')" class="relative p-2 rounded-full bg-white bg-opacity-20 hover:bg-opacity-30 transition-all">
+                  <i class="fas fa-bell text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                  ${unreadNotifications > 0 ? `<span class="notification-badge absolute -top-1 -right-1 w-5 h-5 rounded-full text-white flex items-center justify-center" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.7}px;">${unreadNotifications}</span>` : ''}
+                </button>
+                <button onclick="navigateTo('help')" class="p-2 rounded-full bg-white bg-opacity-20 hover:bg-opacity-30 transition-all">
+                  <i class="fas fa-question-circle text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                </button>
+                <button onclick="handleLogout()" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-white bg-opacity-20 hover:bg-opacity-30 transition-all">
+                  <i class="fas fa-sign-out-alt text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;"></i>
+                  <span class="text-white font-medium hidden sm:inline" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Se déconnecter</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stats Cards -->
+          <div class="flex-shrink-0 px-4 py-4 grid grid-cols-2 gap-3">
+            <div class="p-4 rounded-lg shadow-sm" style="background-color: ${themeColors.background_color};">
+              <div class="flex items-center gap-2 mb-2">
+                <i class="fas fa-coins" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;"></i>
+                <span style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Total collecté</span>
+              </div>
+              <p class="font-bold" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">${totalCollected.toLocaleString()} FCFA</p>
+            </div>
+            
+            <div class="p-4 rounded-lg shadow-sm" style="background-color: ${themeColors.background_color};">
+              <div class="flex items-center gap-2 mb-2">
+                <i class="fas fa-users" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;"></i>
+                <span style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Membres</span>
+              </div>
+              <p class="font-bold" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">${totalMembers}</p>
+            </div>
+          </div>
+
+          <!-- Tontines List -->
+          <div class="flex-1 px-4 pb-6 overflow-y-auto scroll-container" style="min-height: 0;">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">
+                Mes tontines (${tontines.length})
+              </h2>
+              <button onclick="navigateTo('create-tontine')" class="px-4 py-2 rounded-lg font-medium text-white shadow-sm hover:shadow-md transition-all" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                <i class="fas fa-plus mr-2"></i>Créer
+              </button>
+            </div>
+
+            <!-- Filter Tabs -->
+            <div class="flex gap-2 mb-4">
+              <button onclick="filterTontines('all')" id="filter-all" class="flex-1 px-4 py-2 rounded-lg font-medium transition-all" style="background-color: ${config.primary_color || defaultConfig.primary_color}; color: white; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                Toutes (${tontines.length})
+              </button>
+              <button onclick="filterTontines('active')" id="filter-active" class="flex-1 px-4 py-2 rounded-lg font-medium transition-all" style="background-color: ${themeColors.surface_color}; color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                Actives (${activeTontines.length})
+              </button>
+              <button onclick="filterTontines('inactive')" id="filter-inactive" class="flex-1 px-4 py-2 rounded-lg font-medium transition-all" style="background-color: ${themeColors.surface_color}; color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                Inactives (${tontines.length - activeTontines.length})
+              </button>
+            </div>
+
+            <div id="tontines-container">
+            ${tontines.length === 0 ? `
+              <div class="text-center py-12">
+                <i class="fas fa-folder-open opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 4}px; color: ${themeColors.text_color};"></i>
+                <p class="mt-4 opacity-60" style="color: ${themeColors.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Aucune tontine</p>
+                <button onclick="navigateTo('create-tontine')" class="mt-4 px-6 py-3 rounded-lg font-medium text-white" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">
+                  Créer ma première tontine
+                </button>
+              </div>
+            ` : tontines.map(tontine => {
+              const tontineMembers = members.filter(m => m.tontine_id === tontine.tontine_id);
+              const tontinePayments = payments.filter(p => p.tontine_id === tontine.tontine_id);
+              const tontineWithdrawals = withdrawals.filter(w => w.tontine_id === tontine.tontine_id);
+              const collected = tontinePayments.reduce((sum, p) => sum + p.payment_amount, 0) - tontineWithdrawals.reduce((sum, w) => sum + w.withdrawal_amount, 0);
+              
+              return `
+                <div onclick="selectTontine('${tontine.tontine_id}')" class="slide-in mb-3 p-4 rounded-lg shadow-sm cursor-pointer hover:shadow-md transition-all tontine-card" data-status="${tontine.active ? 'active' : 'inactive'}" style="background-color: ${themeColors.background_color}; border-left: 4px solid ${tontine.active ? config.primary_color || defaultConfig.primary_color : '#6c757d'};">
+                  <div class="flex items-start justify-between mb-3">
+                    <div class="flex-1">
+                      <div class="flex items-center gap-2 mb-1">
+                        <h3 class="font-semibold" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">${tontine.name}</h3>
+                        <span class="px-3 py-1 rounded-full text-white font-medium" style="background-color: ${tontine.active ? '#28a745' : '#6c757d'}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">
+                          <i class="fas fa-${tontine.active ? 'check-circle' : 'pause-circle'} mr-1"></i>${tontine.active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                      <p class="opacity-60" style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${tontine.description || 'Aucune description'}</p>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                      <span class="px-2 py-1 rounded text-white text-center" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">${tontine.cycle_type}</span>
+                      <span class="px-2 py-1 rounded text-white text-center" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.7}px;">${tontine.cycle_frequency}</span>
+                    </div>
+                  </div>
+                  
+                  <div class="flex items-center gap-4" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                    <div class="flex items-center gap-2">
+                      <i class="fas fa-money-bill-wave" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                      <span style="color: ${themeColors.text_color};">${tontine.amount.toLocaleString()} FCFA</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <i class="fas fa-users" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                      <span style="color: ${themeColors.text_color};">${tontineMembers.length} membres</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <i class="fas fa-calendar-alt" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                      <span style="color: ${themeColors.text_color};">${getPluralLabel(tontine.duration, tontine.cycle_frequency)}</span>
+                    </div>
+                  </div>
+                  
+                  <div class="mt-3 flex items-center justify-between">
+                    <span style="color: ${themeColors.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Collecté: ${collected.toLocaleString()} FCFA</span>
+                    <i class="fas fa-chevron-right" style="color: ${config.primary_color || defaultConfig.primary_color};"></i>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCreateTontine() {
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('dashboard')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Créer une tontine</h1>
+          </div>
+
+          <!-- Form -->
+          <div class="flex-1 px-4 py-6 overflow-y-auto scroll-container" style="min-height: 0;">
+            <form onsubmit="createTontine(event)" class="space-y-4 pb-6">
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Nom de la tontine *
+                </label>
+                <input type="text" id="tontine-name" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Ex: Tontine des amies">
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Montant par cycle (FCFA) *
+                </label>
+                <input type="number" id="tontine-amount" required min="1000" step="1000" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Ex: 5000">
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Durée *
+                </label>
+                <input type="number" id="tontine-duration" required min="1" max="24" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Ex: 12" oninput="updateDurationLabel()">
+              </div>
+              
+              <div id="duration-preview" class="hidden p-3 rounded-lg" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+                <p class="text-center font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">
+                  <i class="fas fa-info-circle mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                  <span id="duration-text"></span>
+                </p>
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Date de début *
+                </label>
+                <input type="date" id="tontine-date" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};">
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Fréquence du cycle *
+                </label>
+                <select id="cycle-frequency" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" onchange="updateDurationLabel()">
+                  <option value="jour">Jour</option>
+                  <option value="semaine">Semaine</option>
+                  <option value="mois" selected>Mois</option>
+                  <option value="annee">Année</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Type de tontine *
+                </label>
+                <select id="tontine-type" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};">
+                  <option value="ordinaire">Ordinaire (ordre défini)</option>
+                  <option value="aleatoire">Aléatoire (tirage au sort)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Description
+                </label>
+                <textarea id="tontine-description" rows="3" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Décrivez l'objectif de cette tontine..."></textarea>
+              </div>
+
+              <button type="submit" id="create-btn" class="w-full py-4 rounded-lg font-semibold text-white shadow-md hover:shadow-lg transition-all" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">
+                <i class="fas fa-check-circle mr-2"></i>Créer la tontine
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTontineDetails() {
+      if (!selectedTontine) {
+        navigateTo('dashboard');
+        return '';
+      }
+
+      const config = window.elementSdk?.config || defaultConfig;
+      const tontine = tontines.find(t => t.tontine_id === selectedTontine);
+      if (!tontine) {
+        navigateTo('dashboard');
+        return '';
+      }
+
+      const tontineMembers = members.filter(m => m.tontine_id === selectedTontine);
+      const tontinePayments = payments.filter(p => p.tontine_id === selectedTontine);
+      const tontineWithdrawals = withdrawals.filter(w => w.tontine_id === selectedTontine);
+      const totalPaid = tontinePayments.reduce((sum, p) => sum + p.payment_amount, 0);
+      const totalWithdrawn = tontineWithdrawals.reduce((sum, w) => sum + w.withdrawal_amount, 0);
+      const collected = totalPaid - totalWithdrawn;
+      const expected = tontineMembers.length * tontine.amount * tontine.duration;
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <div class="flex items-center gap-3 mb-3">
+              <button onclick="navigateTo('dashboard')" class="text-white">
+                <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+              </button>
+              <h1 class="font-bold text-white flex-1" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">${tontine.name}</h1>
+            </div>
+            <button onclick="toggleTontineStatus('${tontine.__backendId}')" class="w-full px-5 py-3 rounded-lg font-bold text-white shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2" style="background-color: ${tontine.active ? '#28a745' : '#dc3545'}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">
+              <i class="fas fa-${tontine.active ? 'toggle-on' : 'toggle-off'}" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;"></i>
+              <span>${tontine.active ? 'TONTINE ACTIVÉE' : 'TONTINE DÉSACTIVÉE'}</span>
+            </button>
+            ${tontine.description ? `<p class="text-white opacity-90 mt-2" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${tontine.description}</p>` : ''}
+          </div>
+
+          <!-- Quick Stats -->
+          <div class="flex-shrink-0 px-4 py-4 grid grid-cols-3 gap-2">
+            <div class="p-3 rounded-lg text-center" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <i class="fas fa-users mb-1" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+              <p class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">${tontineMembers.length}</p>
+              <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">Membres</p>
+            </div>
+            <div class="p-3 rounded-lg text-center" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <i class="fas fa-coins mb-1" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+              <p class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">${collected.toLocaleString()}</p>
+              <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">Collecté</p>
+            </div>
+            <div class="p-3 rounded-lg text-center" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <i class="fas fa-calendar-alt mb-1" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+              <p class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">${tontine.duration}</p>
+              <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">${tontine.cycle_frequency === 'jour' && tontine.duration > 1 ? 'jour(s)' : tontine.cycle_frequency === 'semaine' && tontine.duration > 1 ? 'semaine(s)' : tontine.cycle_frequency === 'annee' && tontine.duration > 1 ? 'année(s)' : tontine.cycle_frequency}</p>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex-shrink-0 px-4 pb-4 grid grid-cols-3 gap-2">
+            <button onclick="event.stopPropagation(); navigateTo('add-member')" class="py-3 rounded-lg font-medium text-white shadow-sm" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+              <i class="fas fa-user-plus mr-1"></i>Membre
+            </button>
+            <button onclick="event.stopPropagation(); navigateTo('manage-payments')" class="py-3 rounded-lg font-medium text-white shadow-sm" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+              <i class="fas fa-arrow-down mr-1"></i>Paiements
+            </button>
+            <button onclick="event.stopPropagation(); navigateTo('manage-withdrawals')" class="py-3 rounded-lg font-medium text-white shadow-sm" style="background-color: #28a745; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+              <i class="fas fa-arrow-up mr-1"></i>Retraits
+            </button>
+          </div>
+
+          <!-- Members List -->
+          <div class="flex-1 px-4 pb-6 overflow-y-auto scroll-container" style="min-height: 0;">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">Membres</h2>
+              <button onclick="navigateTo('history')" class="text-sm" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                Voir l'historique <i class="fas fa-arrow-right ml-1"></i>
+              </button>
+            </div>
+
+            ${tontineMembers.length === 0 ? `
+              <div class="text-center py-8 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <i class="fas fa-user-friends opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 3}px; color: ${config.text_color || defaultConfig.text_color};"></i>
+                <p class="mt-3 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Aucun membre</p>
+                <button onclick="navigateTo('add-member')" class="mt-3 px-4 py-2 rounded-lg text-white" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Ajouter le premier membre
+                </button>
+              </div>
+            ` : tontineMembers.map(member => {
+              const memberPayments = tontinePayments.filter(p => p.member_name === member.member_name);
+              const totalPaid = memberPayments.reduce((sum, p) => sum + p.payment_amount, 0);
+              const cycleCount = memberPayments.length;
+              const isCycleComplete = cycleCount >= tontine.duration;
+              
+              return `
+                <div onclick="showMemberDetails('${member.__backendId}')" class="mb-3 p-4 rounded-lg shadow-sm cursor-pointer hover:shadow-md transition-all" style="background-color: ${config.background_color || defaultConfig.background_color}; border-left: 4px solid ${isCycleComplete ? '#28a745' : config.secondary_color || defaultConfig.secondary_color};">
+                  <div class="flex items-start justify-between">
+                    <div class="flex-1">
+                      <div class="flex items-center gap-2 mb-1">
+                        <h3 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">${member.member_name}</h3>
+                        ${isCycleComplete ? `<span class="px-2 py-1 rounded text-white" style="background-color: #28a745; font-size: ${(config.font_size || defaultConfig.font_size) * 0.7}px;"><i class="fas fa-check mr-1"></i>Cycle validé</span>` : ''}
+                      </div>
+                      <p class="opacity-60 mt-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${member.member_phone || 'Pas de téléphone'}</p>
+                      <p class="opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.8}px;">Ajouté le ${new Date(member.added_at).toLocaleDateString('fr-FR')}</p>
+                    </div>
+                    <button onclick="event.stopPropagation(); confirmDeleteMember('${member.__backendId}', '${member.member_name}')" class="p-2 rounded hover:bg-red-50 transition-all">
+                      <i class="fas fa-trash-alt" style="color: #dc3545; font-size: ${config.font_size || defaultConfig.font_size}px;"></i>
+                    </button>
+                  </div>
+                  <div class="mt-3 pt-3 border-t">
+                    <div class="flex items-center justify-between mb-2">
+                      <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Cycles effectués:</span>
+                      <span class="font-bold" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">${cycleCount} / ${tontine.duration}</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Total payé:</span>
+                      <span class="font-bold" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">${totalPaid.toLocaleString()} FCFA</span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAddMember() {
+      if (!selectedTontine) {
+        navigateTo('dashboard');
+        return '';
+      }
+
+      const config = window.elementSdk?.config || defaultConfig;
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('tontine-details')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Ajouter un membre</h1>
+          </div>
+
+          <!-- Form -->
+          <div class="flex-1 px-4 py-6 overflow-y-auto scroll-container" style="min-height: 0;">
+            <form onsubmit="addMember(event)" class="space-y-4 pb-6">
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Nom complet *
+                </label>
+                <input type="text" id="member-name" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Ex: Aminata Diallo">
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Téléphone
+                </label>
+                <input type="tel" id="member-phone" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};" placeholder="Ex: +225 07 XX XX XX XX">
+              </div>
+
+              <div>
+                <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Date d'ajout *
+                </label>
+                <input type="date" id="member-date" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:border-2" style="font-size: ${config.font_size || defaultConfig.font_size}px; border-color: ${config.primary_color || defaultConfig.primary_color};">
+              </div>
+
+              <button type="submit" id="add-member-btn" class="w-full py-4 rounded-lg font-semibold text-white shadow-md hover:shadow-lg transition-all" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">
+                <i class="fas fa-user-check mr-2"></i>Ajouter le membre
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderManagePayments() {
+      if (!selectedTontine) {
+        navigateTo('dashboard');
+        return '';
+      }
+
+      const config = window.elementSdk?.config || defaultConfig;
+      const tontine = tontines.find(t => t.tontine_id === selectedTontine);
+      const tontineMembers = members.filter(m => m.tontine_id === selectedTontine);
+      const tontinePayments = payments.filter(p => p.tontine_id === selectedTontine);
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('tontine-details')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Gérer les paiements</h1>
+          </div>
+
+          <!-- Cycle Info -->
+          <div class="flex-shrink-0 px-4 py-4" style="background-color: ${config.background_color || defaultConfig.background_color};">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Montant par cycle</p>
+                <p class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">${tontine.amount.toLocaleString()} FCFA</p>
+              </div>
+              <button onclick="showAddPaymentForm()" class="px-4 py-2 rounded-lg text-white font-medium" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                <i class="fas fa-plus mr-2"></i>Enregistrer
+              </button>
+            </div>
+          </div>
+
+          <!-- Members Payment Status -->
+          <div class="flex-1 px-4 py-4 overflow-y-auto scroll-container" style="min-height: 0;">
+            <h2 class="font-semibold mb-3" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">État des paiements</h2>
+
+            ${tontineMembers.length === 0 ? `
+              <div class="text-center py-8 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <i class="fas fa-user-friends opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 3}px; color: ${config.text_color || defaultConfig.text_color};"></i>
+                <p class="mt-3 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Ajoutez des membres d'abord</p>
+              </div>
+            ` : tontineMembers.map(member => {
+              const memberPayments = tontinePayments.filter(p => p.member_name === member.member_name);
+              const totalPaid = memberPayments.reduce((sum, p) => sum + p.payment_amount, 0);
+              const isUpToDate = totalPaid >= tontine.amount;
+              
+              return `
+                <div class="mb-3 p-4 rounded-lg shadow-sm" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                  <div class="flex items-center justify-between mb-3">
+                    <div>
+                      <h3 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">${member.member_name}</h3>
+                      <p class="opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Total: ${totalPaid.toLocaleString()} FCFA</p>
+                    </div>
+                    <span class="px-3 py-1 rounded text-white" style="background-color: ${isUpToDate ? '#28a745' : '#dc3545'}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.8}px;">
+                      <i class="fas ${isUpToDate ? 'fa-check' : 'fa-clock'} mr-1"></i>
+                      ${isUpToDate ? 'À jour' : 'En retard'}
+                    </span>
+                  </div>
+                  
+                  ${memberPayments.length > 0 ? `
+                    <div class="pt-3 border-t space-y-2">
+                      ${memberPayments.slice(-3).map(payment => `
+                        <div class="flex items-center justify-between text-sm">
+                          <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${new Date(payment.payment_date).toLocaleDateString('fr-FR')}</span>
+                          <span class="font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${payment.payment_amount.toLocaleString()} FCFA</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+
+          <!-- Add Payment Form Modal -->
+          <div id="payment-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background-color: rgba(0,0,0,0.5);">
+            <div class="w-full max-w-md rounded-lg shadow-xl" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <div class="p-4 border-b flex items-center justify-between">
+                <h3 class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">Enregistrer un paiement</h3>
+                <button onclick="hidePaymentForm()" class="p-2">
+                  <i class="fas fa-times" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                </button>
+              </div>
+              
+              <form onsubmit="recordPayment(event)" class="p-4 space-y-4">
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Membre *</label>
+                  <select id="payment-member" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;">
+                    <option value="">Sélectionner un membre</option>
+                    ${tontineMembers.map(m => `<option value="${m.member_name}">${m.member_name}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Montant (FCFA) *</label>
+                  <input type="number" id="payment-amount" required min="100" value="${tontine.amount}" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;">
+                </div>
+
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Date de paiement *</label>
+                  <input type="date" id="payment-date" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;">
+                </div>
+
+                <button type="submit" id="record-payment-btn" class="w-full py-3 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">
+                  <i class="fas fa-check mr-2"></i>Enregistrer le paiement
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderManageWithdrawals() {
+      if (!selectedTontine) {
+        navigateTo('dashboard');
+        return '';
+      }
+
+      const config = window.elementSdk?.config || defaultConfig;
+      const tontine = tontines.find(t => t.tontine_id === selectedTontine);
+      const tontineMembers = members.filter(m => m.tontine_id === selectedTontine);
+      const tontineWithdrawals = withdrawals.filter(w => w.tontine_id === selectedTontine);
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('tontine-details')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white flex-1" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Gérer les retraits</h1>
+            <button onclick="showAddWithdrawalForm()" class="px-4 py-2 rounded-lg text-white font-medium" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+              <i class="fas fa-plus mr-2"></i>Retrait
+            </button>
+          </div>
+
+          <!-- Withdrawals List -->
+          <div class="flex-1 px-4 py-4 overflow-y-auto scroll-container" style="min-height: 0;">
+            <h2 class="font-semibold mb-3" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">Historique des retraits</h2>
+
+            ${tontineWithdrawals.length === 0 ? `
+              <div class="text-center py-8 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <i class="fas fa-hand-holding-usd opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 3}px; color: ${config.text_color || defaultConfig.text_color};"></i>
+                <p class="mt-3 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Aucun retrait enregistré</p>
+                <button onclick="showAddWithdrawalForm()" class="mt-3 px-4 py-2 rounded-lg text-white" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                  Enregistrer le premier retrait
+                </button>
+              </div>
+            ` : tontineWithdrawals.sort((a, b) => new Date(b.withdrawal_date) - new Date(a.withdrawal_date)).map(withdrawal => {
+              return `
+                <div class="mb-3 p-4 rounded-lg shadow-sm" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                  <div class="flex items-start justify-between mb-3">
+                    <div class="flex-1">
+                      <h3 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">${withdrawal.withdrawal_name}</h3>
+                      <p class="opacity-60 mt-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${withdrawal.withdrawal_phone || 'Pas de téléphone'}</p>
+                      <div class="flex items-center gap-2 mt-2">
+                        <i class="fas fa-calendar-alt" style="color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;"></i>
+                        <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${new Date(withdrawal.withdrawal_date).toLocaleDateString('fr-FR')}</span>
+                      </div>
+                    </div>
+                    <div class="text-right">
+                      <p class="font-bold text-red-600" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">-${withdrawal.withdrawal_amount.toLocaleString()} FCFA</p>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+
+          <!-- Add Withdrawal Form Modal -->
+          <div id="withdrawal-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background-color: rgba(0,0,0,0.5);">
+            <div class="w-full max-w-md rounded-lg shadow-xl" style="background-color: ${config.background_color || defaultConfig.background_color};">
+              <div class="p-4 border-b flex items-center justify-between">
+                <h3 class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">Enregistrer un retrait</h3>
+                <button onclick="hideWithdrawalForm()" class="p-2">
+                  <i class="fas fa-times" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                </button>
+              </div>
+              
+              <form onsubmit="recordWithdrawal(event)" class="p-4 space-y-4">
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Membre bénéficiaire *</label>
+                  <select id="withdrawal-member" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;" onchange="updateWithdrawalMemberInfo()">
+                    <option value="">Sélectionner un membre</option>
+                    ${tontineMembers.map(m => `<option value="${m.member_name}" data-phone="${m.member_phone || ''}">${m.member_name}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div id="withdrawal-member-info" class="hidden p-3 rounded-lg" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+                  <p class="text-sm opacity-60" style="color: ${config.text_color || defaultConfig.text_color};">
+                    <i class="fas fa-phone mr-2"></i><span id="withdrawal-member-phone">-</span>
+                  </p>
+                </div>
+
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Montant du retrait (FCFA) *</label>
+                  <input type="number" id="withdrawal-amount" required min="100" step="100" class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;" placeholder="Ex: 50000">
+                </div>
+
+                <div>
+                  <label class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Date du retrait *</label>
+                  <input type="date" id="withdrawal-date" required class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none" style="font-size: ${config.font_size || defaultConfig.font_size}px;">
+                </div>
+
+                <button type="submit" id="record-withdrawal-btn" class="w-full py-3 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">
+                  <i class="fas fa-check mr-2"></i>Enregistrer le retrait
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHistory() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const allPayments = payments.sort((a, b) => new Date(b.payment_date) - new Date(a.payment_date));
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo(selectedTontine ? 'tontine-details' : 'dashboard')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Historique</h1>
+          </div>
+
+          <!-- History List -->
+          <div class="flex-1 px-4 py-4 overflow-y-auto scroll-container" style="min-height: 0;">
+            ${allPayments.length === 0 ? `
+              <div class="text-center py-12">
+                <i class="fas fa-history opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 4}px; color: ${config.text_color || defaultConfig.text_color};"></i>
+                <p class="mt-4 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Aucun historique de paiement</p>
+              </div>
+            ` : allPayments.map(payment => {
+              const tontine = tontines.find(t => t.tontine_id === payment.tontine_id);
+              
+              return `
+                <div class="mb-3 p-4 rounded-lg shadow-sm" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                  <div class="flex items-start justify-between mb-2">
+                    <div class="flex-1">
+                      <h3 class="font-semibold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">${payment.member_name}</h3>
+                      <p class="opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${tontine?.name || 'Tontine supprimée'}</p>
+                    </div>
+                    <span class="font-bold" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.1}px;">${payment.payment_amount.toLocaleString()} FCFA</span>
+                  </div>
+                  <div class="flex items-center gap-2 text-sm">
+                    <i class="fas fa-calendar-alt" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                    <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${new Date(payment.payment_date).toLocaleDateString('fr-FR')}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderNotifications() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const sortedNotifications = notifications.sort((a, b) => new Date(b.notification_date) - new Date(a.notification_date));
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('dashboard')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white flex-1" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Notifications</h1>
+            ${sortedNotifications.length > 0 ? `
+              <button onclick="markAllAsRead()" class="text-white text-sm" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">
+                Tout marquer lu
+              </button>
+            ` : ''}
+          </div>
+
+          <!-- Notifications List -->
+          <div class="flex-1 px-4 py-4 overflow-y-auto scroll-container" style="min-height: 0;">
+            ${sortedNotifications.length === 0 ? `
+              <div class="text-center py-12">
+                <i class="fas fa-bell-slash opacity-30" style="font-size: ${(config.font_size || defaultConfig.font_size) * 4}px; color: ${config.text_color || defaultConfig.text_color};"></i>
+                <p class="mt-4 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">Aucune notification</p>
+              </div>
+            ` : sortedNotifications.map(notif => {
+              const icon = notif.notification_type === 'success' ? 'fa-check-circle' : 
+                          notif.notification_type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle';
+              const iconColor = notif.notification_type === 'success' ? '#28a745' : 
+                               notif.notification_type === 'warning' ? '#ffc107' : config.secondary_color || defaultConfig.secondary_color;
+              
+              return `
+                <div onclick="markNotificationAsRead('${notif.__backendId}')" class="mb-3 p-4 rounded-lg shadow-sm cursor-pointer ${notif.is_read ? 'opacity-60' : ''}" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                  <div class="flex gap-3">
+                    <i class="fas ${icon} mt-1" style="color: ${iconColor}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+                    <div class="flex-1">
+                      <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${config.font_size || defaultConfig.font_size}px;">${notif.notification_message}</p>
+                      <p class="opacity-60 mt-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">${new Date(notif.notification_date).toLocaleString('fr-FR')}</p>
+                    </div>
+                    ${!notif.is_read ? `<div class="w-2 h-2 rounded-full mt-2" style="background-color: ${config.primary_color || defaultConfig.primary_color};"></div>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            </div>
+            <div style="height: 20px;"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHelp() {
+      const config = window.elementSdk?.config || defaultConfig;
+
+      return `
+        <div class="w-full h-full flex flex-col" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+          <!-- Header -->
+          <div class="flex-shrink-0 px-4 py-4 flex items-center gap-3" style="background-color: ${config.primary_color || defaultConfig.primary_color};">
+            <button onclick="navigateTo('dashboard')" class="text-white">
+              <i class="fas fa-arrow-left" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+            <h1 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">Aide & FAQ</h1>
+          </div>
+
+          <!-- Help Content -->
+          <div class="flex-1 px-4 py-6 overflow-y-auto scroll-container" style="min-height: 0;">
+            <div class="space-y-6 pb-6">
+              <!-- Quick Start -->
+              <div class="p-4 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <h2 class="font-bold mb-3 flex items-center gap-2" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">
+                  <i class="fas fa-rocket" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                  Démarrage rapide
+                </h2>
+                <ol class="space-y-2 ml-4 list-decimal" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">
+                  <li>Créez une nouvelle tontine en cliquant sur "Créer"</li>
+                  <li>Ajoutez des membres à votre tontine</li>
+                  <li>Enregistrez les paiements au fur et à mesure</li>
+                  <li>Consultez l'historique et les statistiques</li>
+                </ol>
+              </div>
+
+              <!-- Features -->
+              <div class="p-4 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <h2 class="font-bold mb-3 flex items-center gap-2" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">
+                  <i class="fas fa-star" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                  Fonctionnalités principales
+                </h2>
+                <ul class="space-y-2 ml-4 list-disc" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">
+                  <li>Gestion de plusieurs tontines simultanées</li>
+                  <li>Suivi en temps réel des paiements</li>
+                  <li>Historique complet et transparent</li>
+                  <li>Notifications pour les événements importants</li>
+                  <li>Activation/désactivation des tontines</li>
+                </ul>
+              </div>
+
+              <!-- FAQ -->
+              <div class="p-4 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <h2 class="font-bold mb-3 flex items-center gap-2" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">
+                  <i class="fas fa-question-circle" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                  Questions fréquentes
+                </h2>
+                
+                <div class="space-y-4">
+                  <div>
+                    <p class="font-semibold mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Comment créer une tontine?</p>
+                    <p class="opacity-80" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Cliquez sur "Créer" depuis le tableau de bord, remplissez les informations requises et validez.</p>
+                  </div>
+
+                  <div>
+                    <p class="font-semibold mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Comment ajouter un membre?</p>
+                    <p class="opacity-80" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Ouvrez les détails d'une tontine, cliquez sur "Ajouter membre" et entrez les informations du nouveau membre.</p>
+                  </div>
+
+                  <div>
+                    <p class="font-semibold mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Comment enregistrer un paiement?</p>
+                    <p class="opacity-80" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Dans les détails d'une tontine, cliquez sur "Paiements", puis sur "Enregistrer" et choisissez le membre.</p>
+                  </div>
+
+                  <div>
+                    <p class="font-semibold mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Puis-je désactiver une tontine?</p>
+                    <p class="opacity-80" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Oui, dans les détails de la tontine, cliquez sur le bouton de statut (Active/Désactivée) pour basculer.</p>
+                  </div>
+
+                  <div>
+                    <p class="font-semibold mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Les paiements sont-ils réels?</p>
+                    <p class="opacity-80" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Non, cette application est un outil de gestion et de suivi. Les paiements doivent être effectués en dehors de l'application.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Contact -->
+              <div class="p-4 rounded-lg" style="background-color: ${config.background_color || defaultConfig.background_color};">
+                <h2 class="font-bold mb-3 flex items-center gap-2" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">
+                  <i class="fas fa-envelope" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                  Besoin d'aide supplémentaire?
+                </h2>
+                <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">
+                  Cette application est conçue pour simplifier la gestion de vos tontines. Toutes les données sont stockées de manière sécurisée.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Navigation and Actions
+    function navigateTo(view) {
+      currentView = view;
+      renderCurrentView();
+    }
+
+    function togglePasswordVisibility(inputId, iconId) {
+      const input = document.getElementById(inputId);
+      const icon = document.getElementById(iconId);
+      
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.remove('fa-eye');
+        icon.classList.add('fa-eye-slash');
+      } else {
+        input.type = 'password';
+        icon.classList.remove('fa-eye-slash');
+        icon.classList.add('fa-eye');
+      }
+    }
+
+    function showAuthMessage(messageId, textId, message, type) {
+      const config = window.elementSdk?.config || defaultConfig;
+      const messageDiv = document.getElementById(messageId);
+      const messageText = document.getElementById(textId);
+      
+      if (messageDiv && messageText) {
+        messageText.textContent = message;
+        messageDiv.classList.remove('hidden');
+        
+        if (type === 'success') {
+          messageDiv.style.backgroundColor = '#d4edda';
+          messageText.style.color = '#155724';
+        } else if (type === 'error') {
+          messageDiv.style.backgroundColor = '#f8d7da';
+          messageText.style.color = '#721c24';
+        } else {
+          messageDiv.style.backgroundColor = '#fff3cd';
+          messageText.style.color = '#856404';
+        }
+      }
+    }
+
+    function handleLogin(event) {
+      event.preventDefault();
+      
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      const btn = document.getElementById('login-btn');
+      
+      // Disable button and show loading
+      btn.disabled = true;
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Connexion en cours...';
+      
+      // Simulate authentication delay
+      setTimeout(() => {
+        // Simulate validation
+        if (email && password.length >= 6) {
+          showAuthMessage('auth-message', 'auth-message-text', 'Connexion réussie ! Redirection...', 'success');
+          
+          // Redirect to dashboard after 1.5 seconds
+          setTimeout(() => {
+            isAuthenticated = true;
+            navigateTo('dashboard');
+          }, 1500);
+        } else {
+          showAuthMessage('auth-message', 'auth-message-text', 'Email ou mot de passe invalide', 'error');
+          btn.disabled = false;
+          btn.classList.remove('btn-loading');
+          btn.innerHTML = '<i class="fas fa-sign-in-alt mr-2"></i>Se connecter';
+        }
+      }, 1500);
+    }
+
+    function handleRegister(event) {
+      event.preventDefault();
+      
+      const name = document.getElementById('register-name').value;
+      const email = document.getElementById('register-email').value;
+      const password = document.getElementById('register-password').value;
+      const passwordConfirm = document.getElementById('register-password-confirm').value;
+      const terms = document.getElementById('register-terms').checked;
+      const btn = document.getElementById('register-btn');
+      
+      // Validate password match
+      if (password !== passwordConfirm) {
+        showAuthMessage('register-message', 'register-message-text', 'Les mots de passe ne correspondent pas', 'error');
+        return;
+      }
+      
+      if (!terms) {
+        showAuthMessage('register-message', 'register-message-text', 'Vous devez accepter les conditions', 'error');
+        return;
+      }
+      
+      // Disable button and show loading
+      btn.disabled = true;
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Création du compte...';
+      
+      // Simulate registration delay
+      setTimeout(() => {
+        if (name && email && password.length >= 6) {
+          showAuthMessage('register-message', 'register-message-text', 'Compte créé avec succès ! Connexion...', 'success');
+          
+          // Redirect to dashboard after 1.5 seconds
+          setTimeout(() => {
+            isAuthenticated = true;
+            navigateTo('dashboard');
+          }, 1500);
+        } else {
+          showAuthMessage('register-message', 'register-message-text', 'Veuillez remplir tous les champs correctement', 'error');
+          btn.disabled = false;
+          btn.classList.remove('btn-loading');
+          btn.innerHTML = '<i class="fas fa-user-check mr-2"></i>Créer mon compte';
+        }
+      }, 1500);
+    }
+
+    function handleLogout() {
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      // Create logout confirmation toast
+      const toast = document.createElement('div');
+      toast.className = 'fixed top-4 left-1/2 transform -translate-x-1/2 px-6 py-4 rounded-lg shadow-2xl z-50 slide-in';
+      toast.style.backgroundColor = config.secondary_color || defaultConfig.secondary_color;
+      toast.style.color = '#ffffff';
+      toast.innerHTML = `
+        <div class="flex items-center gap-3">
+          <i class="fas fa-check-circle" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;"></i>
+          <div>
+            <p class="font-bold" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Déconnexion réussie</p>
+            <p class="opacity-90" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Vous avez été déconnecté</p>
+          </div>
+        </div>
+      `;
+      
+      document.body.appendChild(toast);
+      
+      // Reset authentication state and redirect
+      setTimeout(() => {
+        isAuthenticated = false;
+        selectedTontine = null;
+        toast.remove();
+        navigateTo('login');
+      }, 1500);
+    }
+
+    function showForgotPasswordMessage() {
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      // Create custom modal for forgot password
+      const modal = document.createElement('div');
+      modal.id = 'forgot-password-modal';
+      modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4';
+      modal.style.backgroundColor = 'rgba(0,0,0,0.5)';
+      modal.onclick = (e) => {
+        if (e.target === modal) modal.remove();
+      };
+
+      modal.innerHTML = `
+        <div class="w-full max-w-md rounded-lg shadow-xl slide-in" style="background-color: ${config.background_color || defaultConfig.background_color};">
+          <div class="p-6 border-b flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-12 h-12 rounded-full flex items-center justify-center" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; opacity: 0.2;">
+                <i class="fas fa-key" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px; color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+              </div>
+              <h3 class="font-bold" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.3}px;">
+                Réinitialiser le mot de passe
+              </h3>
+            </div>
+            <button onclick="this.closest('.fixed').remove()" class="p-2">
+              <i class="fas fa-times" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+          </div>
+
+          <!-- Message Area -->
+          <div id="reset-message" class="hidden mx-6 mt-4 p-3 rounded-lg">
+            <p id="reset-message-text" class="text-center font-medium" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;"></p>
+          </div>
+          
+          <form onsubmit="handlePasswordReset(event)" class="p-6 space-y-4">
+            <p class="opacity-70 mb-4" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+              Entrez votre adresse email pour recevoir les instructions de réinitialisation de votre mot de passe.
+            </p>
+
+            <div>
+              <label for="reset-email" class="block mb-2 font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">
+                <i class="fas fa-envelope mr-2" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                Adresse email
+              </label>
+              <input 
+                type="email" 
+                id="reset-email" 
+                required 
+                class="w-full px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none transition-all" 
+                style="font-size: ${config.font_size || defaultConfig.font_size}px;"
+                placeholder="exemple@email.com"
+                autocomplete="email"
+              >
+            </div>
+
+            <div class="flex gap-3">
+              <button 
+                type="button"
+                onclick="this.closest('.fixed').remove()"
+                class="flex-1 py-3 rounded-lg font-semibold border-2 transition-all"
+                style="color: ${config.text_color || defaultConfig.text_color}; border-color: ${config.text_color || defaultConfig.text_color}; opacity: 0.6; font-size: ${config.font_size || defaultConfig.font_size}px;"
+              >
+                Annuler
+              </button>
+              <button 
+                type="submit"
+                id="reset-btn"
+                class="flex-1 py-3 rounded-lg font-semibold text-white shadow-lg hover:shadow-xl transition-all"
+                style="background-color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${config.font_size || defaultConfig.font_size}px;"
+              >
+                <i class="fas fa-paper-plane mr-2"></i>Envoyer
+              </button>
+            </div>
+          </form>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+    }
+
+    function handlePasswordReset(event) {
+      event.preventDefault();
+      
+      const email = document.getElementById('reset-email').value;
+      const btn = document.getElementById('reset-btn');
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      // Disable button and show loading
+      btn.disabled = true;
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Envoi en cours...';
+      
+      // Simulate sending reset email
+      setTimeout(() => {
+        if (email) {
+          // Show success message
+          const messageDiv = document.getElementById('reset-message');
+          const messageText = document.getElementById('reset-message-text');
+          
+          if (messageDiv && messageText) {
+            messageText.innerHTML = '<i class="fas fa-check-circle mr-2"></i>Email de réinitialisation envoyé ! Vérifiez votre boîte de réception.';
+            messageDiv.classList.remove('hidden');
+            messageDiv.style.backgroundColor = '#d4edda';
+            messageText.style.color = '#155724';
+          }
+          
+          // Change button to success state
+          btn.innerHTML = '<i class="fas fa-check mr-2"></i>Email envoyé';
+          btn.style.backgroundColor = '#28a745';
+          
+          // Close modal after 3 seconds
+          setTimeout(() => {
+            const modal = document.getElementById('forgot-password-modal');
+            if (modal) {
+              modal.remove();
+              showToast('Vérifiez votre email pour réinitialiser votre mot de passe', 'success');
+            }
+          }, 3000);
+        }
+      }, 1500);
+    }
+
+    function filterTontines(filter) {
+      currentFilter = filter;
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      // Update button styles
+      const allBtn = document.getElementById('filter-all');
+      const activeBtn = document.getElementById('filter-active');
+      const inactiveBtn = document.getElementById('filter-inactive');
+      
+      [allBtn, activeBtn, inactiveBtn].forEach(btn => {
+        if (btn) {
+          btn.style.backgroundColor = config.surface_color || defaultConfig.surface_color;
+          btn.style.color = config.text_color || defaultConfig.text_color;
+        }
+      });
+      
+      const selectedBtn = filter === 'all' ? allBtn : filter === 'active' ? activeBtn : inactiveBtn;
+      if (selectedBtn) {
+        selectedBtn.style.backgroundColor = config.primary_color || defaultConfig.primary_color;
+        selectedBtn.style.color = 'white';
+      }
+      
+      // Filter tontines
+      const cards = document.querySelectorAll('.tontine-card');
+      cards.forEach(card => {
+        const status = card.getAttribute('data-status');
+        if (filter === 'all') {
+          card.style.display = '';
+        } else if (filter === 'active') {
+          card.style.display = status === 'active' ? '' : 'none';
+        } else if (filter === 'inactive') {
+          card.style.display = status === 'inactive' ? '' : 'none';
+        }
+      });
+    }
+
+    function updateDurationLabel() {
+      const duration = parseInt(document.getElementById('tontine-duration').value) || 0;
+      const frequency = document.getElementById('cycle-frequency').value;
+      const previewDiv = document.getElementById('duration-preview');
+      const durationText = document.getElementById('duration-text');
+      
+      if (duration > 0) {
+        previewDiv.classList.remove('hidden');
+        let label = '';
+        
+        if (frequency === 'jour') {
+          label = duration === 1 ? '1 jour' : `${duration} jour(s)`;
+        } else if (frequency === 'semaine') {
+          label = duration === 1 ? '1 semaine' : `${duration} semaine(s)`;
+        } else if (frequency === 'mois') {
+          label = `${duration} mois`;
+        } else if (frequency === 'annee') {
+          label = duration === 1 ? '1 année' : `${duration} année(s)`;
+        }
+        
+        durationText.textContent = `Durée totale: ${label}`;
+      } else {
+        previewDiv.classList.add('hidden');
+      }
+    }
+
+    function getPluralLabel(value, frequency) {
+      if (frequency === 'jour') {
+        return value === 1 ? '1 jour' : `${value} jour(s)`;
+      } else if (frequency === 'semaine') {
+        return value === 1 ? '1 semaine' : `${value} semaine(s)`;
+      } else if (frequency === 'mois') {
+        return `${value} mois`;
+      } else if (frequency === 'annee') {
+        return value === 1 ? '1 année' : `${value} année(s)`;
+      }
+      return `${value} ${frequency}`;
+    }
+
+    function selectTontine(tontineId) {
+      selectedTontine = tontineId;
+      navigateTo('tontine-details');
+    }
+
+    function showMemberDetails(memberId) {
+      const member = members.find(m => m.__backendId === memberId);
+      if (!member) return;
+
+      const config = window.elementSdk?.config || defaultConfig;
+      const tontine = tontines.find(t => t.tontine_id === selectedTontine);
+      const memberPayments = payments.filter(p => p.tontine_id === selectedTontine && p.member_name === member.member_name);
+      const cycleCount = memberPayments.length;
+      const totalPaid = memberPayments.reduce((sum, p) => sum + p.payment_amount, 0);
+      const isCycleComplete = cycleCount >= tontine.duration;
+
+      // Create modal
+      const modal = document.createElement('div');
+      modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4';
+      modal.style.backgroundColor = 'rgba(0,0,0,0.5)';
+      modal.onclick = (e) => {
+        if (e.target === modal) modal.remove();
+      };
+
+      modal.innerHTML = `
+        <div class="w-full max-w-md rounded-lg shadow-xl overflow-y-auto" style="background-color: ${config.background_color || defaultConfig.background_color}; max-height: 90vh;">
+          <div class="p-4 border-b flex items-center justify-between" style="background-color: ${isCycleComplete ? '#28a745' : config.primary_color || defaultConfig.primary_color};">
+            <div class="flex-1">
+              <h3 class="font-bold text-white" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;">${member.member_name}</h3>
+              ${isCycleComplete ? `<p class="text-white opacity-90 mt-1" style="font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;"><i class="fas fa-check-circle mr-1"></i>Cycle validé</p>` : ''}
+            </div>
+            <button onclick="this.closest('.fixed').remove()" class="p-2 text-white">
+              <i class="fas fa-times" style="font-size: ${(config.font_size || defaultConfig.font_size) * 1.2}px;"></i>
+            </button>
+          </div>
+          
+          <div class="p-4">
+            <!-- Member Info -->
+            <div class="mb-4 p-3 rounded-lg" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+              <div class="flex items-center gap-2 mb-2">
+                <i class="fas fa-phone" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">${member.member_phone || 'Pas de téléphone'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <i class="fas fa-calendar-plus" style="color: ${config.secondary_color || defaultConfig.secondary_color};"></i>
+                <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Membre depuis ${new Date(member.added_at).toLocaleDateString('fr-FR')}</span>
+              </div>
+            </div>
+
+            <!-- Progress -->
+            <div class="mb-4">
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-medium" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">Progression des cycles</span>
+                <span class="font-bold" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.95}px;">${cycleCount} / ${tontine.duration}</span>
+              </div>
+              <div class="w-full h-3 rounded-full overflow-hidden" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+                <div class="h-full transition-all" style="width: ${Math.min((cycleCount / tontine.duration) * 100, 100)}%; background-color: ${isCycleComplete ? '#28a745' : config.primary_color || defaultConfig.primary_color};"></div>
+              </div>
+            </div>
+
+            <!-- Total Paid -->
+            <div class="mb-4 p-3 rounded-lg text-center" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+              <p class="opacity-60 mb-1" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">Total payé</p>
+              <p class="font-bold" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.5}px;">${totalPaid.toLocaleString()} FCFA</p>
+            </div>
+
+            <!-- Payment History -->
+            <div>
+              <h4 class="font-semibold mb-3" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 1.05}px;">Historique des paiements</h4>
+              ${memberPayments.length === 0 ? `
+                <p class="text-center py-4 opacity-60" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">Aucun paiement</p>
+              ` : `
+                <div class="space-y-2 max-h-64 overflow-y-auto">
+                  ${memberPayments.sort((a, b) => new Date(b.payment_date) - new Date(a.payment_date)).map((payment, index) => `
+                    <div class="flex items-center justify-between p-2 rounded" style="background-color: ${config.surface_color || defaultConfig.surface_color};">
+                      <div class="flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-full flex items-center justify-center text-white" style="background-color: ${config.secondary_color || defaultConfig.secondary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.75}px;">${memberPayments.length - index}</span>
+                        <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.85}px;">${new Date(payment.payment_date).toLocaleDateString('fr-FR')}</span>
+                      </div>
+                      <span class="font-medium" style="color: ${config.primary_color || defaultConfig.primary_color}; font-size: ${(config.font_size || defaultConfig.font_size) * 0.9}px;">${payment.payment_amount.toLocaleString()} FCFA</span>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+    }
+
+    async function createTontine(event) {
+      event.preventDefault();
+      
+      const btn = document.getElementById('create-btn');
+      btn.disabled = true;
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Création...';
+
+      const name = document.getElementById('tontine-name').value;
+      const amount = parseFloat(document.getElementById('tontine-amount').value);
+      const duration = parseInt(document.getElementById('tontine-duration').value);
+      const date = document.getElementById('tontine-date').value;
+      const type = document.getElementById('tontine-type').value;
+      const frequency = document.getElementById('cycle-frequency').value;
+      const description = document.getElementById('tontine-description').value;
+
+      const tontineId = 'tontine_' + Date.now();
+
+      const result = await window.dataSdk.create({
+        type: 'tontine',
+        tontine_id: tontineId,
+        name,
+        amount,
+        duration,
+        cycle_type: type,
+        cycle_frequency: frequency,
+        description,
+        created_at: new Date(date).toISOString(),
+        active: true
+      });
+
+      if (result.isOk) {
+        await createNotification('success', `Tontine "${name}" créée avec succès`);
+        selectedTontine = tontineId;
+        navigateTo('tontine-details');
+        showToast('Tontine créée avec succès', 'success');
+      } else {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-check-circle mr-2"></i>Créer la tontine';
+        showToast('Erreur lors de la création', 'error');
+      }
+    }
+
+    async function addMember(event) {
+      event.preventDefault();
+
+      const btn = document.getElementById('add-member-btn');
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Ajout...';
+
+      const memberName = document.getElementById('member-name').value;
+      const memberPhone = document.getElementById('member-phone').value;
+      const memberDate = document.getElementById('member-date').value;
+
+      const result = await window.dataSdk.create({
+        type: 'member',
+        tontine_id: selectedTontine,
+        member_name: memberName,
+        member_phone: memberPhone,
+        added_at: new Date(memberDate).toISOString(),
+        total_paid: 0
+      });
+
+      if (result.isOk) {
+        await createNotification('success', `Membre "${memberName}" ajouté`);
+        navigateTo('tontine-details');
+        showToast('Membre ajouté avec succès', 'success');
+      } else {
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-user-check mr-2"></i>Ajouter le membre';
+        showToast('Erreur lors de l\'ajout', 'error');
+      }
+    }
+
+    async function toggleTontineStatus(backendId) {
+      const tontine = tontines.find(t => t.__backendId === backendId);
+      if (!tontine) return;
+
+      tontine.active = !tontine.active;
+      
+      const result = await window.dataSdk.update(tontine);
+      
+      if (result.isOk) {
+        await createNotification('info', `Tontine "${tontine.name}" ${tontine.active ? 'activée' : 'désactivée'}`);
+        showToast(`Tontine ${tontine.active ? 'activée' : 'désactivée'}`, 'success');
+      } else {
+        showToast('Erreur lors de la mise à jour', 'error');
+      }
+    }
+
+    function showAddPaymentForm() {
+      const modal = document.getElementById('payment-modal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('payment-date').value = today;
+      }
+    }
+
+    function hidePaymentForm() {
+      const modal = document.getElementById('payment-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function showAddWithdrawalForm() {
+      const modal = document.getElementById('withdrawal-modal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('withdrawal-date').value = today;
+      }
+    }
+
+    function hideWithdrawalForm() {
+      const modal = document.getElementById('withdrawal-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function updateWithdrawalMemberInfo() {
+      const select = document.getElementById('withdrawal-member');
+      const selectedOption = select.options[select.selectedIndex];
+      const phone = selectedOption.getAttribute('data-phone');
+      const infoDiv = document.getElementById('withdrawal-member-info');
+      const phoneSpan = document.getElementById('withdrawal-member-phone');
+
+      if (select.value && phone) {
+        phoneSpan.textContent = phone;
+        infoDiv.classList.remove('hidden');
+      } else if (select.value) {
+        phoneSpan.textContent = 'Pas de téléphone';
+        infoDiv.classList.remove('hidden');
+      } else {
+        infoDiv.classList.add('hidden');
+      }
+    }
+
+    async function recordWithdrawal(event) {
+      event.preventDefault();
+
+      const btn = document.getElementById('record-withdrawal-btn');
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Enregistrement...';
+
+      const select = document.getElementById('withdrawal-member');
+      const selectedOption = select.options[select.selectedIndex];
+      const withdrawalName = select.value;
+      const withdrawalPhone = selectedOption.getAttribute('data-phone') || '';
+      const amount = parseFloat(document.getElementById('withdrawal-amount').value);
+      const date = document.getElementById('withdrawal-date').value;
+
+      const result = await window.dataSdk.create({
+        type: 'withdrawal',
+        tontine_id: selectedTontine,
+        withdrawal_name: withdrawalName,
+        withdrawal_phone: withdrawalPhone,
+        withdrawal_amount: amount,
+        withdrawal_date: new Date(date).toISOString()
+      });
+
+      if (result.isOk) {
+        await createNotification('info', `Retrait de ${amount} FCFA effectué pour ${withdrawalName}`);
+        hideWithdrawalForm();
+        renderCurrentView();
+        showToast('Retrait enregistré', 'success');
+      } else {
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-check mr-2"></i>Enregistrer le retrait';
+        showToast('Erreur lors de l\'enregistrement', 'error');
+      }
+    }
+
+    async function recordPayment(event) {
+      event.preventDefault();
+
+      const btn = document.getElementById('record-payment-btn');
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Enregistrement...';
+
+      const memberName = document.getElementById('payment-member').value;
+      const amount = parseFloat(document.getElementById('payment-amount').value);
+      const date = document.getElementById('payment-date').value;
+
+      const result = await window.dataSdk.create({
+        type: 'payment',
+        tontine_id: selectedTontine,
+        member_name: memberName,
+        payment_amount: amount,
+        payment_date: new Date(date).toISOString(),
+        cycle_number: 1,
+        status: 'completed'
+      });
+
+      if (result.isOk) {
+        await createNotification('success', `Paiement de ${amount} FCFA enregistré pour ${memberName}`);
+        hidePaymentForm();
+        renderCurrentView();
+        showToast('Paiement enregistré', 'success');
+      } else {
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-check mr-2"></i>Enregistrer le paiement';
+        showToast('Erreur lors de l\'enregistrement', 'error');
+      }
+    }
+
+    function confirmDeleteMember(backendId, memberName) {
+      const existingConfirm = document.getElementById('delete-confirm-' + backendId);
+      if (existingConfirm) {
+        existingConfirm.remove();
+        return;
+      }
+
+      const memberElement = event.target.closest('[style*="background-color"]');
+      const confirmDiv = document.createElement('div');
+      confirmDiv.id = 'delete-confirm-' + backendId;
+      confirmDiv.className = 'mt-3 p-3 rounded-lg';
+      confirmDiv.style.backgroundColor = '#fff3cd';
+      confirmDiv.innerHTML = `
+        <p class="mb-2 font-medium" style="color: #856404; font-size: 14px;">Confirmer la suppression de ${memberName}?</p>
+        <div class="flex gap-2">
+          <button onclick="deleteMember('${backendId}')" class="px-4 py-2 rounded text-white font-medium" style="background-color: #dc3545; font-size: 14px;">
+            <i class="fas fa-trash mr-1"></i>Supprimer
+          </button>
+          <button onclick="document.getElementById('delete-confirm-${backendId}').remove()" class="px-4 py-2 rounded font-medium" style="background-color: #e9ecef; color: #495057; font-size: 14px;">
+            Annuler
+          </button>
+        </div>
+      `;
+
+      memberElement.appendChild(confirmDiv);
+    }
+
+    async function deleteMember(backendId) {
+      const member = members.find(m => m.__backendId === backendId);
+      if (!member) return;
+
+      const result = await window.dataSdk.delete(member);
+
+      if (result.isOk) {
+        await createNotification('warning', `Membre "${member.member_name}" supprimé`);
+        showToast('Membre supprimé', 'success');
+      } else {
+        showToast('Erreur lors de la suppression', 'error');
+      }
+    }
+
+    async function markNotificationAsRead(backendId) {
+      const notif = notifications.find(n => n.__backendId === backendId);
+      if (!notif || notif.is_read) return;
+
+      notif.is_read = true;
+      await window.dataSdk.update(notif);
+    }
+
+    async function markAllAsRead() {
+      const unread = notifications.filter(n => !n.is_read);
+      
+      for (const notif of unread) {
+        notif.is_read = true;
+        await window.dataSdk.update(notif);
+      }
+      
+      showToast('Toutes les notifications ont été lues', 'success');
+    }
+
+    async function createNotification(type, message) {
+      if (notifications.length >= 999) return;
+      
+      await window.dataSdk.create({
+        type: 'notification',
+        notification_type: type,
+        notification_message: message,
+        notification_date: new Date().toISOString(),
+        is_read: false
+      });
+    }
+
+    function showToast(message, type) {
+      const config = window.elementSdk?.config || defaultConfig;
+      const toast = document.createElement('div');
+      toast.className = 'fixed top-4 right-4 px-4 py-3 rounded-lg shadow-lg z-50 slide-in';
+      toast.style.backgroundColor = type === 'success' ? '#28a745' : type === 'error' ? '#dc3545' : config.secondary_color || defaultConfig.secondary_color;
+      toast.style.color = '#ffffff';
+      toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} mr-2"></i>${message}`;
+      
+      document.body.appendChild(toast);
+      
+      setTimeout(() => {
+        toast.remove();
+      }, 3000);
+    }
+
+    // Element SDK Implementation
+    async function onConfigChange(config) {
+      applyStyles();
+      renderCurrentView();
+    }
+
+    if (window.elementSdk) {
+      window.elementSdk.init({
+        defaultConfig,
+        onConfigChange,
+        mapToCapabilities: (config) => ({
+          recolorables: [
+            {
+              get: () => config.primary_color || defaultConfig.primary_color,
+              set: (value) => {
+                config.primary_color = value;
+                window.elementSdk.setConfig({ primary_color: value });
+              }
+            },
+            {
+              get: () => config.secondary_color || defaultConfig.secondary_color,
+              set: (value) => {
+                config.secondary_color = value;
+                window.elementSdk.setConfig({ secondary_color: value });
+              }
+            },
+            {
+              get: () => config.background_color || defaultConfig.background_color,
+              set: (value) => {
+                config.background_color = value;
+                window.elementSdk.setConfig({ background_color: value });
+              }
+            },
+            {
+              get: () => config.text_color || defaultConfig.text_color,
+              set: (value) => {
+                config.text_color = value;
+                window.elementSdk.setConfig({ text_color: value });
+              }
+            },
+            {
+              get: () => config.surface_color || defaultConfig.surface_color,
+              set: (value) => {
+                config.surface_color = value;
+                window.elementSdk.setConfig({ surface_color: value });
+              }
+            }
+          ],
+          borderables: [],
+          fontEditable: {
+            get: () => config.font_family || defaultConfig.font_family,
+            set: (value) => {
+              config.font_family = value;
+              window.elementSdk.setConfig({ font_family: value });
+            }
+          },
+          fontSizeable: {
+            get: () => config.font_size || defaultConfig.font_size,
+            set: (value) => {
+              config.font_size = value;
+              window.elementSdk.setConfig({ font_size: value });
+            }
+          }
+        }),
+        mapToEditPanelValues: (config) => new Map([
+          ['app_title', config.app_title || defaultConfig.app_title],
+          ['dashboard_welcome', config.dashboard_welcome || defaultConfig.dashboard_welcome]
+        ])
+      });
+    }
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', () => {
+      initApp();
+    });
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9b9e6aa365fc65a1',t:'MTc2NzczNjA3NS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
